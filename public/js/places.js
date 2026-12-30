@@ -95,6 +95,7 @@ Q('word20', 'Spell 20 words', 20, 25, st('word'));
 Q('cake15', 'Make 15 cupcakes', 15, 25, st('cake'));
 Q('moon', 'Fly to the moon', 1, 30, been('moon'));
 Q('pets8', 'Have 8 pets', 8, 30, s => Object.keys(s.pets).length);
+Q('petwalk5', 'Walk with a pet 5 times', 5, 10, st('petwalk'));
 Q('stickerall', 'Find 30 stickers', 30, 50, s => Object.keys(s.stickers).length);
 
 /* spelling game: word -> picture */

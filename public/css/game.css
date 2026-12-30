@@ -131,6 +131,10 @@ input,textarea{font:600 18px Fredoka,sans-serif;color:var(--ink);border:3px soli
 .flap2{animation-name:flap2;animation-duration:.5s}
 .fly{transform-box:view-box;transform-origin:0 0;animation-name:fly2;animation-duration:26s;animation-timing-function:linear}
 .shake{animation:shake .7s}
+.in.walk{animation:walk .42s infinite}
+.ring{transform-origin:50% 50%;animation:ring .55s ease-out forwards}
+@keyframes walk{0%,100%{transform:rotate(-5deg)}25%{transform:translateY(-10px)}50%{transform:rotate(5deg)}75%{transform:translateY(-10px)}}
+@keyframes ring{from{transform:scale(.3);opacity:1}to{transform:scale(1.25);opacity:0}}
 body:has(#sheet:not([hidden])) #stage .mv{animation-play-state:paused}
 @keyframes sway{0%,100%{transform:skewX(-2.2deg)}50%{transform:skewX(2.2deg) scaleY(1.012)}}
 @keyframes breathe{0%,100%{transform:none}50%{transform:scale(.992,1.018)}}

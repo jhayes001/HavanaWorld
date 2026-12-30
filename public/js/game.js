@@ -55,13 +55,40 @@ const put = o => { const g = document.createElementNS('http://www.w3.org/2000/sv
 const redraw = o => { if (o && o.el) o.el.firstChild.innerHTML = artOf(o); };
 const drop = key => { const o = ents.get(key); if (o) { o.el.remove(); ents.delete(key); } };
 
+/* ---------- walking ---------- */
+const still = matchMedia('(prefers-reduced-motion:reduce)'), walkers = new Map(); let stepping = 0;
+const follows = id => { const p = S().pets[id]; return !!p && (p.f === undefined ? id === 'cat' : !!p.f); }, pack = () => Object.keys(S().pets).filter(id => HW.pets[id] && follows(id)).slice(0, 3);
+const halt = o => { walkers.delete(o.key); o.el.firstChild.classList.remove('walk'); };
+const order = o => { const next = [...$('#mov').children].find(e => { const q = ents.get(e.dataset.k); return q && q !== o && q.y > o.y; }) || null; if (o.el.nextElementSibling !== next) $('#mov').insertBefore(o.el, next); };
+function walk(o, x, y, speed = 340, wait = 0) {
+  x = clamp(x, 60, W - 60); y = clamp(y, FLOOR + 45, 815); if (Math.hypot(x - o.x, y - o.y) < 12) return;
+  const w = S().where[o.key]; if (w) Object.assign(w, { r: room, x, y }); Save.touch();   // saved as already there, so leaving mid-walk is fine
+  if (still.matches) { o.x = x; o.y = y; place(o); return order(o); }
+  walkers.set(o.key, { o, x, y, speed, wait }); if (!stepping) { stepping = performance.now(); requestAnimationFrame(step); }
+}
+function step(t) {
+  const dt = Math.min(.05, (t - stepping) / 1000); stepping = t;
+  walkers.forEach((w, key) => { const o = w.o; if (ents.get(key) !== o) return walkers.delete(key); if ((w.wait -= dt) > 0) return;
+    o.el.firstChild.classList.add('walk'); const dx = w.x - o.x, dy = w.y - o.y, d = Math.hypot(dx, dy), s = w.speed * dt;
+    if (d <= s) { o.x = w.x; o.y = w.y; halt(o); } else { o.x += dx / d * s; o.y += dy / d * s; } place(o); order(o);
+    if (key === 'c:me' && !drags.size) { const m = Math.min(170, vw * .25); if (o.x < cam + m) pan(cam - Math.min(9, cam + m - o.x)); else if (o.x > cam + vw - m) pan(cam + Math.min(9, o.x - cam - vw + m)); } });
+  if (walkers.size) requestAnimationFrame(step); else stepping = 0;
+}
+// pets that follow line up behind wherever Havana is going
+function heel(x, y, from) { const side = x >= from ? -1 : 1, near = pack().map(id => ents.get('p:' + id)).filter(o => o && ![...drags.values()].some(d => d.o === o)); near.forEach((o, i) => { let tx = x + side * (125 + i * 105); if (tx < 60 || tx > W - 60) tx = x - side * (125 + i * 105); walk(o, tx, y + 12 - i * 14, 310, .15 + i * .14); }); if (near.length) stat('petwalk'); }
+function stroll(p) { const o = (sel && ents.get(sel)) || ents.get('c:me'); select(null); if (!o) return; const y = clamp(p.y, FLOOR + 45, 815), from = o.x, g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.setAttribute('transform', `translate(${p.x} ${y})`); g.setAttribute('pointer-events', 'none'); g.innerHTML = `<ellipse class="mv ring" rx="38" ry="14" fill="none" stroke="#fff" stroke-width="7"/>`; $('#fix').append(g); setTimeout(() => g.remove(), 600);
+  sound('tap'); walk(o, p.x, y); if (o.key === 'c:me') heel(clamp(p.x, 60, W - 60), y, from); }
+let spot = [455, 545], going = false; const walkerAt = () => `translate(${spot[0]} ${spot[1]}) scale(.42) translate(-100 -290)`;
+function goTo(p, then) { const [x0, y1] = spot, x = p.x + 74, y = p.y + 6, el = $('#walker'), ms = Math.min(800, 250 + Math.hypot(x - x0, y - y1) * 1.1); if (still.matches || !el) { spot = [x, y]; return then(); } if (going) return; going = true; const t0 = performance.now();
+  const f = t => { const k2 = clamp((t - t0) / ms, 0, 1), e = k2 * k2 * (3 - 2 * k2); spot = [x0 + (x - x0) * e, y1 + (y - y1) * e]; el.setAttribute('transform', walkerAt()); if (k2 < 1 && el.isConnected) return requestAnimationFrame(f); spot = [x, y]; going = false; if (el.isConnected && sheet.hidden) then(); }; requestAnimationFrame(f); }
+
 function showMap() {
   view = 'map'; room = null; W = HW.MAP_W; ents.clear(); select(null);
-  stage.innerHTML = HW.mapBg() + HW.places.slice().sort((a, b) => a.y - b.y).map(p => { const o = isOpen(p); return `<g data-place="${p.id}" tabindex="0" role="button" aria-label="${esc(p.name)}" transform="translate(${p.x} ${p.y})" style="cursor:pointer">${E(0, 0, 118, 15, '#3f6b3a', 'opacity=".22"')}<g class="in"><g ${o || p.soon ? '' : 'class="shut"'}>${p.draw()}</g></g>${o || p.soon ? '' : R(-52, -98, 104, 48, 24, '#fff') + G('translate(-24 -74)', STAR) + `<text x="14" y="-65" font-size="29" font-weight="700" text-anchor="middle" fill="#3f2b4d">${p.price}</text>`}${R(-p.name.length * 6.6 - 14, 12, p.name.length * 13.2 + 28, 34, 17, '#fff')}<text y="36" font-size="22" font-weight="600" text-anchor="middle" fill="#3f2b4d">${esc(p.name)}</text></g>`; }).join('') + `<g id="walker" transform="translate(455 545) scale(.42) translate(-100 -290)" pointer-events="none">${char('me') ? HW.A.mv('bounce', HW.avatar(char('me').look)) : ''}</g><g pointer-events="none">${HW.mapTop()}</g>`;
+  stage.innerHTML = HW.mapBg() + HW.places.slice().sort((a, b) => a.y - b.y).map(p => { const o = isOpen(p); return `<g data-place="${p.id}" tabindex="0" role="button" aria-label="${esc(p.name)}" transform="translate(${p.x} ${p.y})" style="cursor:pointer">${E(0, 0, 118, 15, '#3f6b3a', 'opacity=".22"')}<g class="in"><g ${o || p.soon ? '' : 'class="shut"'}>${p.draw()}</g></g>${o || p.soon ? '' : R(-52, -98, 104, 48, 24, '#fff') + G('translate(-24 -74)', STAR) + `<text x="14" y="-65" font-size="29" font-weight="700" text-anchor="middle" fill="#3f2b4d">${p.price}</text>`}${R(-p.name.length * 6.6 - 14, 12, p.name.length * 13.2 + 28, 34, 17, '#fff')}<text y="36" font-size="22" font-weight="600" text-anchor="middle" fill="#3f2b4d">${esc(p.name)}</text></g>`; }).join('') + `<g id="walker" transform="${walkerAt()}" pointer-events="none">${char('me') ? HW.A.mv('bounce', HW.avatar(char('me').look)) : ''}</g><g pointer-events="none">${HW.mapTop()}</g>`;
   fit(); hud(); dock();
 }
 function enter(id) {
-  const place = HW.places.find(p => p.rooms && p.rooms.includes(id)), from = room, def = HW.rooms[id]; view = 'room'; room = id; W = HW.ROOM_W; ents.clear(); select(null);
+  const place = HW.places.find(p => p.rooms && p.rooms.includes(id)), from = room, def = HW.rooms[id]; view = 'room'; room = id; W = HW.ROOM_W; ents.clear(); walkers.clear(); select(null);
   if (!from || !place.rooms.includes(from)) pan(0);
   const wh = S().where, st = rs(), wall = def.walls[(S().look[id] || 0) % def.walls.length];
   stage.innerHTML = `<g id="bg">${def.bg(wall)}</g><g id="fix"></g><g id="mov"></g><g id="top"></g>`;
@@ -71,6 +98,7 @@ function enter(id) {
   layer = $('#mov'); def.loose.forEach(f => { const key = 'l:' + keyed(f), q = st.p[key] || {}; if (!q.g) put({ key, t: 'loose', id: f[0], x: q.x ?? f[1], y: q.y ?? f[2] }); });
   st.e.forEach(q => HW.props[q.p] && put({ key: 'e:' + q.i, t: 'extra', id: q.p, x: q.x, y: q.y }));
   const me = wh['c:me'] = wh['c:me'] || {}; if (me.r !== id) Object.assign(me, { r: id, x: clamp(cam + vw * .5, 200, 1200), y: 745 });
+  pack().forEach((q, i) => { const key = 'p:' + q; if (!wh[key] || wh[key].r !== id) wh[key] = { r: id, x: clamp(me.x + (me.x > 340 ? -1 : 1) * (130 + i * 100), 60, W - 60), y: 760 - i * 14 }; });
   for (const key in wh) if (wh[key].r === id) { const t = key[0] === 'c' ? 'char' : 'pet', i = key.slice(2); if (t === 'char' ? char(i) : S().pets[i] && HW.pets[i]) put({ key, t, id: i, x: wh[key].x, y: wh[key].y }); }
   hud(); dock();
   if (place && !S().stats['go:' + place.id]) { setTimeout(() => { earn(5); toast('A new place! 5 stars for you.'); }, 600); }
@@ -95,7 +123,7 @@ function release(o) {
     if (who && p.kind === 'food') { remove(o); sound('eat'); anim(who, 'hop'); bubble(who, rnd(['Yum!', 'So good!', 'More, please!', 'Thank you!'])); if (who.t === 'pet') love(who.id, 1); return stat('eat'); }
     if (who && who.t === 'char') { const w = S().where[who.key]; if (w.h) { const old = w.h; w.h = ''; addExtra(old, who.x + 90, who.y + 10); } w.h = o.id; remove(o); redraw(who); anim(who, 'hop'); sound('good'); bubble(who, 'For me? Thanks!'); return stat('hold'); }
     if (who && who.t === 'pet') { anim(who, 'dance'); bubble(who, 'Let us play!'); love(who.id, 1); } }
-  settle(o); sound('drop'); anim(o, 'jig'); store(o);
+  settle(o); sound('drop'); anim(o, 'jig'); store(o); if (o.key === 'c:me') heel(o.x, Math.max(o.y, FLOOR + 60), o.x - 1);
 }
 const love = (id, n) => { const p = S().pets[id]; if (!p) return; const was = p.love || 0; p.love = Math.min(5, was + n); if (was < 5 && p.love >= 5) { earn(10); toast(petName(id) + ' is your best friend now!'); sound('win'); redraw(ents.get('p:' + id)); } if (sel === 'p:' + id) select(sel); };
 function tapped(o) {
@@ -112,11 +140,11 @@ const drags = new Map(); let panning = null;
 stage.addEventListener('pointerdown', e => { const g = e.target.closest('[data-k]'), o = g && ents.get(g.dataset.k), p = pt(e), b = e.target.closest('[data-place]'); try { stage.setPointerCapture(e.pointerId); } catch (x) {}
   const d = { o, x: e.clientX, y: e.clientY, cx: e.clientX, moved: false, cam, b: b && b.dataset.place }; if (o && o.t !== 'fix' && ![...drags.values()].some(q => q.o === o)) { d.grab = { x: p.x - o.x, y: p.y - o.y }; } else if (panning === null) { panning = e.pointerId; } drags.set(e.pointerId, d); });
 stage.addEventListener('pointermove', e => { const d = drags.get(e.pointerId); if (!d) return; d.cx = e.clientX; d.cy = e.clientY; if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 9) return;
-  if (!d.moved) { d.moved = true; if (d.grab && ents.get(d.o.key) === d.o) { $('#mov').append(d.o.el); d.o.el.firstChild.classList.add('lift'); select(null); if (!edgeOn) { edgeOn = true; requestAnimationFrame(edge); } } }
+  if (!d.moved) { d.moved = true; if (d.grab && ents.get(d.o.key) === d.o) { halt(d.o); $('#mov').append(d.o.el); d.o.el.firstChild.classList.add('lift'); select(null); if (!edgeOn) { edgeOn = true; requestAnimationFrame(edge); } } }
   if (d.grab) { const p = pt(e); d.o.x = p.x - d.grab.x; d.o.y = p.y - d.grab.y; place(d.o); } else if (panning === e.pointerId) pan(d.cam - (e.clientX - d.x) / k); });
 let edgeOn = false; const edge = () => { let any = false; drags.forEach(d => { if (!d.grab || !d.moved) return; any = true; const m = 46, v = d.cx < m ? -9 : d.cx > stage.clientWidth - m ? 9 : 0; if (v) { const was = cam; pan(cam + v); d.o.x += cam - was; place(d.o); } }); if (any) requestAnimationFrame(edge); else edgeOn = false; };
 const up = e => { const d = drags.get(e.pointerId); if (!d) return; drags.delete(e.pointerId); if (panning === e.pointerId) panning = null; if (d.o && ents.get(d.o.key) !== d.o) return settleMerge();
-  if (d.moved) { if (d.grab) { d.o.el.firstChild.classList.remove('lift'); release(d.o); } } else if (e.type === 'pointerup') { if (d.b) visit(d.b); else if (d.o) tapped(d.o); else select(null); } settleMerge(); };
+  if (d.moved) { if (d.grab) { d.o.el.firstChild.classList.remove('lift'); release(d.o); } } else if (e.type === 'pointerup') { if (d.b) visit(d.b); else if (d.o && !(d.o.t === 'fix' && HW.props[d.o.id].flat && !HW.props[d.o.id].tap)) tapped(d.o); else if (view === 'room') stroll(pt(e)); } settleMerge(); };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 stage.addEventListener('wheel', e => { e.preventDefault(); pan(cam + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / k); }, { passive: false });
 stage.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest('[data-k],[data-place]'); if (!g) return; e.preventDefault(); g.dataset.place ? visit(g.dataset.place) : tapped(ents.get(g.dataset.k)); });
@@ -125,7 +153,7 @@ addEventListener('keydown', e => { if (/INPUT|TEXTAREA/.test(e.target.tagName)) 
 function visit(id) {
   const p = HW.places.find(q => q.id === id); sound('pop');
   if (p.soon) return open('Something new is coming!', `<div class="center"><p style="font-size:20px;margin:6px 0 18px">What should we build here?<br>Tell a grown-up your idea!</p><button class="big" data-a="close">OK</button></div>`);
-  if (isOpen(p)) return enter(p.rooms[0]);
+  if (isOpen(p)) return goTo(p, () => enter(p.rooms[0]));
   const ok = S().stars >= p.price; open(p.name, `<div class="center"><svg viewBox="-160 -310 320 330" style="height:min(260px,42vh);max-width:100%">${p.draw()}</svg><p style="font-size:20px;margin:8px 0 16px">${ok ? 'Open it?' : `You have ${S().stars} stars. You need ${p.price}.`}</p><div class="row center">${ok ? `<button class="big" data-a="unlock:${p.id}">Open for ${p.price} stars</button>` : `<button class="big" data-a="games">Get more stars</button>`}</div></div>`);
 }
 
@@ -136,7 +164,7 @@ function dock() { const d = $('#dock'); if (d.hidden) return; const b = (a, i, t
   else { const def = HW.rooms[room], pl = HW.places.find(p => p.rooms && p.rooms.includes(room)), i = pl.rooms.indexOf(room); d.innerHTML = b('friends', 'friends', 'Friends') + (pl.rooms.length > 1 ? b('room:' + pl.rooms[(i + 1) % pl.rooms.length], 'door', 'Next room') : '') + (def.pets ? b('pets', 'pet', 'Get pets') : '') + b('paint', 'paint', def.out ? 'Sky' : 'Paint') + b('tidy', 'tidy', 'Tidy up') + (def.game ? b('game:' + def.game, 'play', 'Game', 'on') : ''); } }
 function select(key) { sel = key; const o = key && ents.get(key); if (!o) { card.hidden = true; return; } card.hidden = false;
   if (o.t === 'char') card.innerHTML = `<b>${esc(char(o.id).name)}</b><button data-a="dress:${o.id}">Dress up</button><button data-a="dance">Dance</button>` + ((S().where[key] || {}).h ? '<button data-a="putdown">Put down</button>' : '') + (o.id === 'me' ? '' : '<button data-a="bye">Bye-bye</button>');
-  else card.innerHTML = `<b>${esc(petName(o.id))}</b><span class="hearts" aria-label="${S().pets[o.id].love || 0} of 5 hearts">${[1, 2, 3, 4, 5].map(i => svgi(heart(0, 0, 11, i <= (S().pets[o.id].love || 0) ? '#ff4f7b' : '#eddde6'))).join('')}</span><button data-a="petpet">Pet</button><button data-a="coat">Color</button><button data-a="bye">Bye-bye</button>`; }
+  else card.innerHTML = `<b>${esc(petName(o.id))}</b><span class="hearts" aria-label="${S().pets[o.id].love || 0} of 5 hearts">${[1, 2, 3, 4, 5].map(i => svgi(heart(0, 0, 11, i <= (S().pets[o.id].love || 0) ? '#ff4f7b' : '#eddde6'))).join('')}</span><button data-a="petpet">Pet</button><button data-a="coat">Color</button><button data-a="follow">${follows(o.id) ? 'Stay here' : 'Follow me'}</button><button data-a="bye">Bye-bye</button>`; }
 
 /* ---------- sheets ---------- */
 let token = 0, back = null;
@@ -178,7 +206,7 @@ const A = HW.actions = {
   bring(arg) { const key = arg; if (ents.has(key)) { delete S().where[key]; drop(key); } else { S().where[key] = { ...(S().where[key] || {}), r: room, x: clamp(cam + vw * (.25 + Math.random() * .5), 80, W - 80), y: 720 + Math.random() * 70 }; layer = $('#mov'); const w = S().where[key]; anim(put({ key, t: key[0] === 'c' ? 'char' : 'pet', id: key.slice(2), x: w.x, y: w.y }), 'hop'); } sound('pop'); Save.touch(); A.friends(); },
   pets() { open('Get a pet', `<div class="grid">${Object.values(HW.pets).map(p => { const has = S().pets[p.id]; return tile((has ? 'haspet:' : 'adopt:') + p.id, petPic(p.id, has || {}), p.name + ' the ' + p.kind, { on: has, price: has ? 0 : p.price }); }).join('')}</div>`); },
   haspet(id) { sound('pet'); toast(petName(id) + ' is your pet!'); },
-  adopt(id) { const p = HW.pets[id]; if (S().pets[id] || p.price && !spend(p.price)) return; S().pets[id] = { love: 0 }; sound('win'); if (view === 'room') { A.bring('p:' + id); } Save.touch(); quests(); open('Hello, ' + p.name + '!', `<div class="center"><svg viewBox="-105 -195 210 205" style="height:min(230px,38vh)">${HW.pet(id)}</svg><p style="font-size:20px;margin:8px 0 16px">${esc(p.name)} the ${p.kind} is your pet now.</p><button class="big" data-a="close">I love you!</button></div>`); },
+  adopt(id) { const p = HW.pets[id]; if (S().pets[id] || p.price && !spend(p.price)) return; S().pets[id] = { love: 0, f: pack().length < 3 ? 1 : 0 }; sound('win'); if (view === 'room') { A.bring('p:' + id); } Save.touch(); quests(); open('Hello, ' + p.name + '!', `<div class="center"><svg viewBox="-105 -195 210 205" style="height:min(230px,38vh)">${HW.pet(id)}</svg><p style="font-size:20px;margin:8px 0 16px">${esc(p.name)} the ${p.kind} is your pet now.</p><button class="big" data-a="close">I love you!</button></div>`); },
   paint() { const def = HW.rooms[room]; S().look[room] = ((S().look[room] || 0) + 1) % def.walls.length; $('#bg').innerHTML = def.bg(def.walls[S().look[room]]); sound('pop'); stat('paint'); },
   tidy() { S().rooms[room] = { p: {}, e: [] }; Save.touch(); const c = cam; enter(room); pan(c); sound('good'); toast('All tidy!'); },
   dress(id) { sound('tap'); const v = view; dressUp(id); back = () => { if (v === 'map') showMap(); }; },
@@ -189,8 +217,9 @@ const A = HW.actions = {
   mixup() { const l = newLook(); D.look = { ...l, wear: { ...l.wear } }; sound('pop'); drawDress(); }, dice() { D.name = rnd(HW.names); sound('tap'); drawDress(); },
   dressed() { const bad = wanting(); if (bad.length) { for (const k2 in D.look.wear) if (bad.includes(HW.clothes[D.look.wear[k2].id])) delete D.look.wear[k2]; const w = D.look.wear; if (!w.dress) { w.top = w.top || { id: 'tee' }; w.bottom = w.bottom || { id: 'shorts' }; } sound('tap'); return drawDress(); }
     const d = D, c = char(d.id), s = S(); if (c) { c.look = d.look; if (d.id !== 'me') c.name = d.name.trim() || c.name; } else { s.chars.push({ id: d.id, name: d.name.trim() || rnd(HW.names), look: d.look }); stat('friend'); if (view === 'room') { const key = 'c:' + d.id; S().where[key] = { r: room, x: clamp(cam + vw / 2 + 120, 80, W - 80), y: 750 }; layer = $('#mov'); put({ key, t: 'char', id: d.id, x: S().where[key].x, y: 750 }); } }
-    if (d.look.wear.hat && JSON.stringify(d.look.wear.hat) !== d.was && !d.first && !d.isNew) stat('wear:hat'); s.made = true; Save.touch(); sound('good'); const o = ents.get('c:' + d.id); if (o) { redraw(o); anim(o, 'hop'); } A.close(); if (d.first) { showUi(); toast('Hi, Havana! Tap a place to go in.'); say('Hi, Havana! Tap a place to go in.'); } },
-  dance() { const o = ents.get(sel); if (!o) return; anim(o, 'dance'); sound('win'); stat('dance'); }, bye() { const o = ents.get(sel); if (!o) return; delete S().where[sel]; drop(sel); select(null); sound('drop'); Save.touch(); },
+    if (d.look.wear.hat && JSON.stringify(d.look.wear.hat) !== d.was && !d.first && !d.isNew) stat('wear:hat'); s.made = true; Save.touch(); sound('good'); const o = ents.get('c:' + d.id); if (o) { redraw(o); anim(o, 'hop'); } A.close(); if (d.first) { showUi(); spot = [455, 545]; toast('Hi, Havana! Tap a place to go in.'); say('Hi, Havana! Tap a place to go in.'); } },
+  dance() { const o = ents.get(sel); if (!o) return; anim(o, 'dance'); sound('win'); stat('dance'); }, follow() { const o = ents.get(sel); if (!o) return; const on = !follows(o.id); if (on && pack().length >= 3) return toast('3 pets can follow at a time.'); S().pets[o.id].f = on ? 1 : 0; Save.touch(); sound('pet'); bubble(o, on ? 'Wait for me!' : 'I will stay!'); const m = ents.get('c:me'); if (on && m) heel(m.x, m.y, m.x - 1); select(sel); },
+  bye() { const o = ents.get(sel); if (!o) return; if (o.t === 'pet') S().pets[o.id].f = 0; delete S().where[sel]; drop(sel); select(null); sound('drop'); Save.touch(); },
   putdown() { const o = ents.get(sel), w = S().where[sel]; if (!o || !w.h) return; const h = w.h; w.h = ''; redraw(o); addExtra(h, o.x + 100, o.y + 10); select(sel); },
   petpet() { const o = ents.get(sel); if (!o) return; anim(o, 'dance'); sound('pet'); bubble(o, rnd({ cat: ['Purr!', 'Meow!'], dog: ['Woof!'], chick: ['Peep!'], dragon: ['Rawr!'] }[HW.pets[o.id].kind] || ['Hee hee!', 'More!', 'I love you!'])); stat('petting'); love(o.id, .5); },
   coat() { const o = ents.get(sel), p = S().pets[o.id], i = HW.petCoats.indexOf(p.c || ''); p.c = HW.petCoats[(i + 1) % HW.petCoats.length]; redraw(o); sound('pop'); Save.touch(); },
