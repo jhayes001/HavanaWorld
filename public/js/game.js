@@ -47,16 +47,17 @@ const pan = x => { cam = clamp(x, 0, Math.max(0, W - vw)); fit(); };
 const pt = e => { const r = stage.getBoundingClientRect(); return { x: cam + (e.clientX - r.left) / k, y: y0 + (e.clientY - r.top) / k }; };
 const screen = (x, y) => [(x - cam) * k, (y - y0) * k];
 const rs = () => { const s = S().rooms; return s[room] = s[room] || { p: {}, e: [] }; };
-const artOf = o => o.t === 'char' ? (c => c ? G('translate(-100 -290)', HW.avatar(c.look, (S().where[o.key] || {}).h)) : '')(char(o.id)) : o.t === 'pet' ? HW.pet(o.id, S().pets[o.id]) : HW.props[o.id].d(o.s || 0);
+const idle = o => { const m = o.t === 'char' || o.t === 'pet' ? 'breathe' : HW.props[o.id].move, a = rawArt(o); return m ? HW.A.mv(m, a, [...o.key].reduce((n, c) => n + c.charCodeAt(0), 0) % 11) : a; };
+const artOf = o => idle(o), rawArt = o => o.t === 'char' ? (c => c ? G('translate(-100 -290)', HW.avatar(c.look, (S().where[o.key] || {}).h)) : '')(char(o.id)) : o.t === 'pet' ? HW.pet(o.id, S().pets[o.id]) : HW.props[o.id].d(o.s || 0);
 const place = o => o.el.setAttribute('transform', `translate(${o.x} ${o.y})`);
-const anim = (o, c) => { const i = o.el.firstChild; i.classList.remove('jig', 'hop', 'dance'); void i.getBoundingClientRect(); i.classList.add(c); };
+const anim = (o, c) => { const i = o.el.firstChild; i.classList.remove('jig', 'hop', 'dance', 'shake'); void i.getBoundingClientRect(); i.classList.add(c); };
 const put = o => { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.dataset.k = o.key; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); g.setAttribute('aria-label', o.t === 'char' ? char(o.id).name : o.t === 'pet' ? petName(o.id) : o.id); g.innerHTML = `<g class="in">${artOf(o)}</g>`; o.el = g; layer.append(g); ents.set(o.key, o); place(o); return o; };
 const redraw = o => { if (o && o.el) o.el.firstChild.innerHTML = artOf(o); };
 const drop = key => { const o = ents.get(key); if (o) { o.el.remove(); ents.delete(key); } };
 
 function showMap() {
   view = 'map'; room = null; W = HW.MAP_W; ents.clear(); select(null);
-  stage.innerHTML = HW.mapBg() + HW.places.slice().sort((a, b) => a.y - b.y).map(p => { const o = isOpen(p); return `<g data-place="${p.id}" tabindex="0" role="button" aria-label="${esc(p.name)}" transform="translate(${p.x} ${p.y})" style="cursor:pointer">${E(0, 0, 118, 15, '#3f6b3a', 'opacity=".22"')}<g class="in"><g ${o || p.soon ? '' : 'class="shut"'}>${p.draw()}</g></g>${o || p.soon ? '' : R(-52, -98, 104, 48, 24, '#fff') + G('translate(-24 -74)', STAR) + `<text x="14" y="-65" font-size="29" font-weight="700" text-anchor="middle" fill="#3f2b4d">${p.price}</text>`}${R(-p.name.length * 6.6 - 14, 12, p.name.length * 13.2 + 28, 34, 17, '#fff')}<text y="36" font-size="22" font-weight="600" text-anchor="middle" fill="#3f2b4d">${esc(p.name)}</text></g>`; }).join('') + `<g id="walker" transform="translate(455 545) scale(.42) translate(-100 -290)" pointer-events="none">${char('me') ? HW.avatar(char('me').look) : ''}</g>`;
+  stage.innerHTML = HW.mapBg() + HW.places.slice().sort((a, b) => a.y - b.y).map(p => { const o = isOpen(p); return `<g data-place="${p.id}" tabindex="0" role="button" aria-label="${esc(p.name)}" transform="translate(${p.x} ${p.y})" style="cursor:pointer">${E(0, 0, 118, 15, '#3f6b3a', 'opacity=".22"')}<g class="in"><g ${o || p.soon ? '' : 'class="shut"'}>${p.draw()}</g></g>${o || p.soon ? '' : R(-52, -98, 104, 48, 24, '#fff') + G('translate(-24 -74)', STAR) + `<text x="14" y="-65" font-size="29" font-weight="700" text-anchor="middle" fill="#3f2b4d">${p.price}</text>`}${R(-p.name.length * 6.6 - 14, 12, p.name.length * 13.2 + 28, 34, 17, '#fff')}<text y="36" font-size="22" font-weight="600" text-anchor="middle" fill="#3f2b4d">${esc(p.name)}</text></g>`; }).join('') + `<g id="walker" transform="translate(455 545) scale(.42) translate(-100 -290)" pointer-events="none">${char('me') ? HW.A.mv('bounce', HW.avatar(char('me').look)) : ''}</g><g pointer-events="none">${HW.mapTop()}</g>`;
   fit(); hud(); dock();
 }
 function enter(id) {
@@ -100,7 +101,7 @@ const love = (id, n) => { const p = S().pets[id]; if (!p) return; const was = p.
 function tapped(o) {
   if (o.t === 'char') { anim(o, 'hop'); sound('pop'); const t = rnd(HW.says); bubble(o, t); return select(o.key); }
   if (o.t === 'pet') { anim(o, 'hop'); sound('pet'); return select(o.key); }
-  const p = HW.props[o.id]; anim(o, 'jig'); sound('tap'); select(null); if (o.t !== 'fix') return;
+  const p = HW.props[o.id]; anim(o, p.move === 'sway' && o.t === 'fix' ? 'shake' : 'jig'); sound('tap'); select(null); if (o.t !== 'fix') return;
   const sec = (HW.rooms[room].secret || {})[o.key]; if (sec && !S().stickers[sec]) { S().stickers[sec] = Date.now(); const [x, y] = screen(o.x, o.y - 80); setTimeout(() => { sound('win'); earn(3, x, y); open('You found a sticker!', `<div class="center"><div style="height:min(200px,34vh)">${pic(sec)}</div><p style="margin:12px 0 16px">It is in your sticker book now.</p><button class="big" data-a="close">Yay!</button></div>`); quests(); }, 350); }
   if (p.tap === 'wardrobe') return setTimeout(() => dressUp('me'), 250); if (p.tap === 'game') return setTimeout(() => play(HW.rooms[room].game), 250);
   if (p.tap) { o.s = o.s ? 0 : 1; redraw(o); if (p.tap === 'toggle') { rs().p[o.key] = { s: o.s }; Save.touch(); } }
@@ -217,7 +218,7 @@ addEventListener('resize', fit); new ResizeObserver(fit).observe(stage);
 document.addEventListener('contextmenu', e => { if (!/INPUT|TEXTAREA/.test(e.target.tagName) && !e.target.closest('.mono')) e.preventDefault(); }); document.addEventListener('gesturestart', e => e.preventDefault());
 
 /* title picture */
-$('#titleart').innerHTML = E(350, 318, 330, 26, '#f3b92c') + G('translate(120 318) scale(.95)', HW.places[0].draw()) + G('translate(590 318) scale(.85)', HW.places.find(p => p.id === 'castle').draw()) + G('translate(250 46) scale(.93)', HW.avatar({ skin: HW.skins[2], hair: 'long', hc: HW.hairColors[2], eyes: 'sparkle', ec: HW.eyeColors[0], mouth: 'grin', wear: { dress: { id: 'party', c: '#ff6f91' }, shoes: { id: 'flats', c: '#38c2b8' }, hat: { id: 'flowercrown', c: '#ffb8d2' }, back: { id: 'fairywings', c: '#a9ecff' } } })) + G('translate(226 320) scale(.72)', HW.pet('bunny')) + G('translate(470 320) scale(.72)', HW.pet('unicorn'));
+$('#titleart').innerHTML = E(350, 318, 330, 26, '#f3b92c') + G('translate(120 318) scale(.95)', HW.places[0].draw()) + G('translate(590 318) scale(.85)', HW.places.find(p => p.id === 'castle').draw()) + G('translate(250 46) scale(.93)', HW.A.mv('bounce', HW.avatar({ skin: HW.skins[2], hair: 'long', hc: HW.hairColors[2], eyes: 'sparkle', ec: HW.eyeColors[0], mouth: 'grin', wear: { dress: { id: 'party', c: '#ff6f91' }, shoes: { id: 'flats', c: '#38c2b8' }, hat: { id: 'flowercrown', c: '#ffb8d2' }, back: { id: 'fairywings', c: '#a9ecff' } } }))) + G('translate(226 320) scale(.72)', HW.A.mv('bounce', HW.pet('bunny'), 1)) + G('translate(470 320) scale(.72)', HW.A.mv('bounce', HW.pet('unicorn'), 2));
 const started = Save.start().catch(() => {});
 starter(); showMap();
 }
