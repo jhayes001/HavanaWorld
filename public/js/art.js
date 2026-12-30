@@ -134,6 +134,14 @@ W('backpack', 'back', 'Backpack', 0, '#ff9a5a', (c, d) => R(54, 152, 92, 72, 22,
 W('cape', 'back', 'Hero cape', 15, '#ff4f7b', (c, d) => P('M74 152H126L168 270Q134 256 100 270Q66 256 32 270Z', c) + L('M88 160L74 258M112 160L126 258', d, 4));
 W('fairywings', 'back', 'Fairy wings', 25, '#a9ecff', (c, d, l) => ['', 'translate(200 0) scale(-1 1)'].map(t => G(t, P('M92 184Q30 96 6 134Q-4 178 92 190Z', c, 'opacity=".9"') + P('M92 188Q22 194 28 236Q48 258 94 196Z', l, 'opacity=".9"') + L('M84 182Q44 150 22 146', '#fff', 3))).join(''));
 W('butterfly', 'back', 'Butterfly', 30, '#ff9a5a', (c, d, l) => ['', 'translate(200 0) scale(-1 1)'].map(t => G(t, P('M94 184Q46 92 4 124Q-14 184 94 192Z', d) + P('M86 178Q46 114 18 136Q8 172 86 184Z', c) + P('M94 190Q16 200 34 246Q66 264 96 198Z', d) + C(34, 146, 9, l) + C(48, 232, 7, l))).join(''));
+// the part of the 200 x 300 person box that each kind of clothing fills
+HW.boxes = { top: '38 134 124 100', bottom: '30 196 140 90', dress: '10 134 180 168', shoes: '50 222 100 78', hat: '0 -48 200 140', face: '40 66 120 66', back: '-10 108 220 172' };
+// one tappable piece of clothing hanging or standing in a w x h space whose top left is x,y. it = { id, c, price }
+const sizes = {};
+const sizeOf = c => { if (sizes[c.id]) return sizes[c.id]; let b = HW.boxes[c.slot].split(' ').map(Number); try { const t = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); t.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden'; t.innerHTML = `<g>${c.d(c.c, dk(c.c), lt(c.c))}</g>`; document.body.append(t); const q = t.firstChild.getBBox(); t.remove(); if (q.width) b = [q.x - 5, q.y - 3, q.width + 10, q.height + 6]; } catch (e) {} return sizes[c.id] = b; };
+HW.garment = (it, x, y, w, h) => { const c = HW.clothes[it.id]; if (!c) return ''; const [bx, by, bw, bh] = sizeOf(c), room = h - (it.price ? 20 : 0), k = Math.min(w / bw, room / bh), col = it.c || c.c, low = c.slot === 'shoes' || c.slot === 'hat', top = low ? y + room - bh * k : y, tag = low ? y + h - 20 : top + bh * k;
+  return `<g data-wear="${it.id}" data-c="${col}" style="cursor:pointer">` + R(x, y, w, h, 8, '#fff', 'fill-opacity="0"') + G(`translate(${x + (w - bw * k) / 2} ${top}) scale(${k}) translate(${-bx} ${-by})`, c.d(col, dk(col), lt(col)))
+    + (it.price ? R(x + w / 2 - 26, tag, 52, 22, 11, '#ffd04d') + star(x + w / 2 - 13, tag + 11, 6, '#fff') + `<text x="${x + w / 2 + 8}" y="${tag + 17}" font-size="16" font-weight="700" text-anchor="middle" fill="#3f2b4d">${it.price}</text>` : '') + '</g>'; };
 HW.slots = [['top', 'Tops'], ['bottom', 'Bottoms'], ['dress', 'Dresses'], ['shoes', 'Shoes'], ['hat', 'Hats'], ['face', 'Face'], ['back', 'Wings']];
 
 /* ---------- pets: bottom centre at 0,0, about 150 wide ---------- */

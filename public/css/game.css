@@ -8,6 +8,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,#stage [tabindex
 h1,h2,p{margin:0}
 #stage{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
 #stage [data-k]{cursor:grab}
+#stage [tabindex]:focus:not(:focus-visible){outline:none}
+#stage.tapped [tabindex]:focus{outline:none}
 .in{transform-box:fill-box;transform-origin:50% 100%}
 .jig{animation:jig .45s}.hop{animation:hop .6s}.dance{animation:dance .5s 6}.lift{animation:dangle .7s infinite;transform-origin:50% 8%}
 .eyes{animation:blink 5s infinite;transform-box:fill-box;transform-origin:center}

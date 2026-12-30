@@ -48,29 +48,46 @@ const pt = e => { const r = stage.getBoundingClientRect(); return { x: cam + (e.
 const screen = (x, y) => [(x - cam) * k, (y - y0) * k];
 const rs = () => { const s = S().rooms; return s[room] = s[room] || { p: {}, e: [] }; };
 const idle = o => { const m = o.t === 'char' || o.t === 'pet' ? 'breathe' : HW.props[o.id].move, a = rawArt(o); return m ? HW.A.mv(m, a, [...o.key].reduce((n, c) => n + c.charCodeAt(0), 0) % 11) : a; };
-const artOf = o => idle(o), rawArt = o => o.t === 'char' ? (c => c ? G('translate(-100 -290)', HW.avatar(c.look, (S().where[o.key] || {}).h)) : '')(char(o.id)) : o.t === 'pet' ? HW.pet(o.id, S().pets[o.id]) : HW.props[o.id].d(o.s || 0);
+const artOf = o => idle(o), rawArt = o => o.t === 'char' ? (c => c ? G('translate(-100 -290)', HW.avatar(c.look, (S().where[o.key] || {}).h)) : '')(char(o.id)) : o.t === 'pet' ? HW.pet(o.id, S().pets[o.id]) : HW.props[o.id].d(o.s || 0, o.stock && o.stock.map(q => ({ ...q, price: owns(HW.clothes[q.id]) ? 0 : HW.clothes[q.id].price })));
 const place = o => o.el.setAttribute('transform', `translate(${o.x} ${o.y})`);
 const anim = (o, c) => { const i = o.el.firstChild; i.classList.remove('jig', 'hop', 'dance', 'shake'); void i.getBoundingClientRect(); i.classList.add(c); };
 const put = o => { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.dataset.k = o.key; g.setAttribute('tabindex', '0'); g.setAttribute('role', 'button'); g.setAttribute('aria-label', o.t === 'char' ? char(o.id).name : o.t === 'pet' ? petName(o.id) : o.id); g.innerHTML = `<g class="in">${artOf(o)}</g>`; o.el = g; layer.append(g); ents.set(o.key, o); place(o); return o; };
 const redraw = o => { if (o && o.el) o.el.firstChild.innerHTML = artOf(o); };
 const drop = key => { const o = ents.get(key); if (o) { o.el.remove(); ents.delete(key); } };
 
+/* ---------- clothes on racks, shelves and in closets ---------- */
+const mixed = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// n things from these slots, at least "sure" of them already hers, none the same as what was there
+const pickClothes = (slots, n, sure, old = []) => { const had = old.map(q => q.id), all = mixed(Object.values(HW.clothes).filter(c => slots.includes(c.slot))), fresh = all.filter(c => !had.includes(c.id)).concat(all.filter(c => had.includes(c.id))), mine = fresh.filter(owns).slice(0, sure); return mixed(mine.concat(fresh.filter(c => !mine.includes(c)).slice(0, n - mine.length))).map(c => ({ id: c.id, c: Math.random() < .5 ? c.c : rnd(HW.dyes) })); };
+const HANG = ['top', 'bottom', 'dress'];
+const stockUp = o => { const old = o.stock; if (o.id === 'rack') o.stock = pickClothes(HANG, 3, 2, old); else if (o.id === 'shoeshelf') o.stock = pickClothes(['shoes', 'hat'], 6, 3, old); else if (o.id === 'wardrobe') { const my = slots => mixed(Object.values(HW.clothes).filter(c => slots.includes(c.slot) && owns(c))).sort((a, b) => (old || []).some(q => q.id === a.id) - (old || []).some(q => q.id === b.id)).slice(0, 2).map(c => ({ id: c.id, c: Math.random() < .5 ? c.c : rnd(HW.dyes) })); o.stock = my(HANG).concat(my(['hat', 'shoes'])); } };
+const putOn = (look, id, c) => { const t = HW.clothes[id].slot, w = look.wear; w[t] = { id, c }; if (t === 'top' || t === 'bottom') { delete w.dress; w.top = w.top || { id: 'tee' }; w.bottom = w.bottom || { id: 'shorts' }; } };
+function wearIt(who, id, c) { const look = char(who.id).look, t = HW.clothes[id].slot, on = look.wear[t]; look.wear = look.wear || {};
+  if (on && on.id === id && (on.c || HW.clothes[id].c) === c) { if (t === 'hat') { delete look.wear.hat; bubble(who, 'All done!'); } else bubble(who, 'I have it on!'); }
+  else { putOn(look, id, c); bubble(who, rnd(['I love it!', 'So pretty!', 'Ta-da!', 'How do I look?'])); sound('good'); stat('tryon'); if (t === 'hat') stat('wear:hat'); }
+  redraw(who); anim(who, 'hop'); Save.touch(); }
+// tapping one piece: she comes over if she is far away, then puts it on
+function fromRack(o, id, c) { const who = (sel && sel[0] === 'c' && ents.get(sel)) || ents.get('c:me'); if (!who) return; const item = HW.clothes[id]; select(null); anim(o, 'jig'); sound('pop');
+  if (!owns(item)) { const look = JSON.parse(JSON.stringify(char(who.id).look)); putOn(look, id, c); const ok = S().stars >= item.price; HW._want = { key: who.key, id, c }; return open(item.name, `<div class="center"><svg viewBox="-10 -45 220 345" style="height:min(280px,44vh);max-width:100%">${HW.avatar(look)}</svg><p style="font-size:20px;margin:8px 0 16px">${ok ? 'Do you want it?' : `You have ${S().stars} stars. You need ${item.price}.`}</p><div class="row center">${ok ? `<button class="big" data-a="getwear">Get it: ${item.price} stars</button><button class="big alt" data-a="close">Not now</button>` : '<button class="big" data-a="games">Get more stars</button>'}</div></div>`); }
+  if (Math.abs(who.x - o.x) < 330) return wearIt(who, id, c);
+  const from = who.x, x = clamp(o.x + (who.x < o.x ? -190 : 190), 60, W - 60), y = FLOOR + 170; walk(who, x, y, 420, 0, () => wearIt(who, id, c)); if (who.key === 'c:me') heel(x, y, from); }
+
 /* ---------- walking ---------- */
 const still = matchMedia('(prefers-reduced-motion:reduce)'), walkers = new Map(); let stepping = 0;
 const follows = id => { const p = S().pets[id]; return !!p && (p.f === undefined ? id === 'cat' : !!p.f); }, pack = () => Object.keys(S().pets).filter(id => HW.pets[id] && follows(id)).slice(0, 3);
 const halt = o => { walkers.delete(o.key); o.el.firstChild.classList.remove('walk'); };
 const order = o => { const next = [...$('#mov').children].find(e => { const q = ents.get(e.dataset.k); return q && q !== o && q.y > o.y; }) || null; if (o.el.nextElementSibling !== next) $('#mov').insertBefore(o.el, next); };
-function walk(o, x, y, speed = 340, wait = 0) {
-  x = clamp(x, 60, W - 60); y = clamp(y, FLOOR + 45, 815); if (Math.hypot(x - o.x, y - o.y) < 12) return;
+function walk(o, x, y, speed = 340, wait = 0, then = null) {
+  x = clamp(x, 60, W - 60); y = clamp(y, FLOOR + 45, 815); if (Math.hypot(x - o.x, y - o.y) < 12) return then && then();
   const w = S().where[o.key]; if (w) Object.assign(w, { r: room, x, y }); Save.touch();   // saved as already there, so leaving mid-walk is fine
-  if (still.matches) { o.x = x; o.y = y; place(o); return order(o); }
-  walkers.set(o.key, { o, x, y, speed, wait }); if (!stepping) { stepping = performance.now(); requestAnimationFrame(step); }
+  if (still.matches) { o.x = x; o.y = y; place(o); order(o); return then && then(); }
+  walkers.set(o.key, { o, x, y, speed, wait, then }); if (!stepping) { stepping = performance.now(); requestAnimationFrame(step); }
 }
 function step(t) {
   const dt = Math.min(.05, (t - stepping) / 1000); stepping = t;
   walkers.forEach((w, key) => { const o = w.o; if (ents.get(key) !== o) return walkers.delete(key); if ((w.wait -= dt) > 0) return;
     o.el.firstChild.classList.add('walk'); const dx = w.x - o.x, dy = w.y - o.y, d = Math.hypot(dx, dy), s = w.speed * dt;
-    if (d <= s) { o.x = w.x; o.y = w.y; halt(o); } else { o.x += dx / d * s; o.y += dy / d * s; } place(o); order(o);
+    if (d <= s) { o.x = w.x; o.y = w.y; halt(o); if (w.then) w.then(); } else { o.x += dx / d * s; o.y += dy / d * s; } place(o); order(o);
     if (key === 'c:me' && !drags.size) { const m = Math.min(170, vw * .25); if (o.x < cam + m) pan(cam - Math.min(9, cam + m - o.x)); else if (o.x > cam + vw - m) pan(cam + Math.min(9, o.x - cam - vw + m)); } });
   if (walkers.size) requestAnimationFrame(step); else stepping = 0;
 }
@@ -93,7 +110,7 @@ function enter(id) {
   const wh = S().where, st = rs(), wall = def.walls[(S().look[id] || 0) % def.walls.length];
   stage.innerHTML = `<g id="bg">${def.bg(wall)}</g><g id="fix"></g><g id="mov"></g><g id="top"></g>`;
   const seen = {}, keyed = f => { seen[f[0]] = (seen[f[0]] || 0) + 1; return f[0] + (seen[f[0]] > 1 ? seen[f[0]] : ''); };
-  layer = $('#fix'); def.fixed.map(f => ({ key: keyed(f), t: 'fix', id: f[0], x: f[1], y: f[2] })).sort((a, b) => (HW.props[b.id].hang || HW.props[b.id].flat ? 1 : 0) - (HW.props[a.id].hang || HW.props[a.id].flat ? 1 : 0) || a.y - b.y).forEach(o => { o.s = (st.p[o.key] || {}).s || 0; put(o); });
+  layer = $('#fix'); def.fixed.map(f => ({ key: keyed(f), t: 'fix', id: f[0], x: f[1], y: f[2] })).sort((a, b) => (HW.props[b.id].hang || HW.props[b.id].flat ? 1 : 0) - (HW.props[a.id].hang || HW.props[a.id].flat ? 1 : 0) || a.y - b.y).forEach(o => { o.s = (st.p[o.key] || {}).s || 0; if (HW.props[o.id].tap === 'restock') stockUp(o); put(o); });
   for (const n in seen) delete seen[n];
   layer = $('#mov'); def.loose.forEach(f => { const key = 'l:' + keyed(f), q = st.p[key] || {}; if (!q.g) put({ key, t: 'loose', id: f[0], x: q.x ?? f[1], y: q.y ?? f[2] }); });
   st.e.forEach(q => HW.props[q.p] && put({ key: 'e:' + q.i, t: 'extra', id: q.p, x: q.x, y: q.y }));
@@ -130,21 +147,23 @@ function tapped(o) {
   if (o.t === 'char') { anim(o, 'hop'); sound('pop'); const t = rnd(HW.says); bubble(o, t); return select(o.key); }
   if (o.t === 'pet') { anim(o, 'hop'); sound('pet'); return select(o.key); }
   const p = HW.props[o.id]; anim(o, p.move === 'sway' && o.t === 'fix' ? 'shake' : 'jig'); sound('tap'); select(null); if (o.t !== 'fix') return;
-  const sec = (HW.rooms[room].secret || {})[o.key]; if (sec && !S().stickers[sec]) { S().stickers[sec] = Date.now(); const [x, y] = screen(o.x, o.y - 80); setTimeout(() => { sound('win'); earn(3, x, y); open('You found a sticker!', `<div class="center"><div style="height:min(200px,34vh)">${pic(sec)}</div><p style="margin:12px 0 16px">It is in your sticker book now.</p><button class="big" data-a="close">Yay!</button></div>`); quests(); }, 350); }
-  if (p.tap === 'wardrobe') return setTimeout(() => dressUp('me'), 250); if (p.tap === 'game') return setTimeout(() => play(HW.rooms[room].game), 250);
+  const sec = (HW.rooms[room].secret || {})[o.key]; const sheetSoon = sec && !S().stickers[sec]; if (sheetSoon) { S().stickers[sec] = Date.now(); const [x, y] = screen(o.x, o.y - 80); setTimeout(() => { sound('win'); earn(3, x, y); open('You found a sticker!', `<div class="center"><div style="height:min(200px,34vh)">${pic(sec)}</div><p style="margin:12px 0 16px">It is in your sticker book now.</p><button class="big" data-a="close">Yay!</button></div>`); quests(); }, 350); }
+  if (p.tap === 'closet') { o.s = o.s ? 0 : 1; if (o.s) stockUp(o); return redraw(o); } if (p.tap === 'restock') { stockUp(o); return redraw(o); }
+  if (p.tap === 'wardrobe' && sheetSoon) return; if (p.tap === 'wardrobe') return setTimeout(() => dressUp('me'), 250); if (p.tap === 'game') return setTimeout(() => play(HW.rooms[room].game), 250);
   if (p.tap) { o.s = o.s ? 0 : 1; redraw(o); if (p.tap === 'toggle') { rs().p[o.key] = { s: o.s }; Save.touch(); } }
   if (p.give) { addExtra(rnd(p.give), o.x + (Math.random() * 160 - 80), Math.max(o.y + 60, 690) + Math.random() * 60); sound('pop'); }
 }
 
 const drags = new Map(); let panning = null;
+addEventListener('pointerdown', () => stage.classList.add('tapped'), true); addEventListener('keydown', () => stage.classList.remove('tapped'), true);
 stage.addEventListener('pointerdown', e => { const g = e.target.closest('[data-k]'), o = g && ents.get(g.dataset.k), p = pt(e), b = e.target.closest('[data-place]'); try { stage.setPointerCapture(e.pointerId); } catch (x) {}
-  const d = { o, x: e.clientX, y: e.clientY, cx: e.clientX, moved: false, cam, b: b && b.dataset.place }; if (o && o.t !== 'fix' && ![...drags.values()].some(q => q.o === o)) { d.grab = { x: p.x - o.x, y: p.y - o.y }; } else if (panning === null) { panning = e.pointerId; } drags.set(e.pointerId, d); });
+  const d = { o, x: e.clientX, y: e.clientY, cx: e.clientX, moved: false, cam, b: b && b.dataset.place, wear: e.target.closest('[data-wear]') }; if (o && o.t !== 'fix' && ![...drags.values()].some(q => q.o === o)) { d.grab = { x: p.x - o.x, y: p.y - o.y }; } else if (panning === null) { panning = e.pointerId; } drags.set(e.pointerId, d); });
 stage.addEventListener('pointermove', e => { const d = drags.get(e.pointerId); if (!d) return; d.cx = e.clientX; d.cy = e.clientY; if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 9) return;
   if (!d.moved) { d.moved = true; if (d.grab && ents.get(d.o.key) === d.o) { halt(d.o); $('#mov').append(d.o.el); d.o.el.firstChild.classList.add('lift'); select(null); if (!edgeOn) { edgeOn = true; requestAnimationFrame(edge); } } }
   if (d.grab) { const p = pt(e); d.o.x = p.x - d.grab.x; d.o.y = p.y - d.grab.y; place(d.o); } else if (panning === e.pointerId) pan(d.cam - (e.clientX - d.x) / k); });
 let edgeOn = false; const edge = () => { let any = false; drags.forEach(d => { if (!d.grab || !d.moved) return; any = true; const m = 46, v = d.cx < m ? -9 : d.cx > stage.clientWidth - m ? 9 : 0; if (v) { const was = cam; pan(cam + v); d.o.x += cam - was; place(d.o); } }); if (any) requestAnimationFrame(edge); else edgeOn = false; };
 const up = e => { const d = drags.get(e.pointerId); if (!d) return; drags.delete(e.pointerId); if (panning === e.pointerId) panning = null; if (d.o && ents.get(d.o.key) !== d.o) return settleMerge();
-  if (d.moved) { if (d.grab) { d.o.el.firstChild.classList.remove('lift'); release(d.o); } } else if (e.type === 'pointerup') { if (d.b) visit(d.b); else if (d.o && !(d.o.t === 'fix' && HW.props[d.o.id].flat && !HW.props[d.o.id].tap)) tapped(d.o); else if (view === 'room') stroll(pt(e)); } settleMerge(); };
+  if (d.moved) { if (d.grab) { d.o.el.firstChild.classList.remove('lift'); release(d.o); } } else if (e.type === 'pointerup') { if (d.b) visit(d.b); else if (d.wear && d.o && d.o.t === 'fix') fromRack(d.o, d.wear.dataset.wear, d.wear.dataset.c); else if (d.o && !(d.o.t === 'fix' && HW.props[d.o.id].flat && !HW.props[d.o.id].tap)) tapped(d.o); else if (view === 'room') stroll(pt(e)); } settleMerge(); };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 stage.addEventListener('wheel', e => { e.preventDefault(); pan(cam + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / k); }, { passive: false });
 stage.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest('[data-k],[data-place]'); if (!g) return; e.preventDefault(); g.dataset.place ? visit(g.dataset.place) : tapped(ents.get(g.dataset.k)); });
@@ -176,7 +195,7 @@ function play(id) { const g = HW.games[id]; if (!g) return; let first = true, mi
     done: (t, n, gid) => { sound('win'); stat('played:' + gid); open(t, `<div class="center"><svg viewBox="-60 -60 120 120" style="height:130px">${star(0, 4, 44, '#ffc21f')}${C(-14, 0, 5, '#3b2a3a')}${C(14, 0, 5, '#3b2a3a')}${L('M-9 14Q0 22 9 14', '#3b2a3a', 4)}</svg><p style="font-size:22px;margin:6px 0 16px">You win ${n} stars!</p><div class="row center"><button class="big" data-a="game:${gid}">Play again</button><button class="big alt" data-a="close">Done</button></div></div>`); earn(n); } }); }
 
 /* dressing up */
-let D = null; const THUMB = { top: '38 134 124 100', bottom: '30 196 140 90', dress: '10 134 180 168', shoes: '50 222 100 78', hat: '0 -48 200 140', face: '40 66 120 66', back: '-10 108 220 172' };
+let D = null; const THUMB = HW.boxes;
 function dressUp(id, first) { const c = id === 'new' ? { id: 'f' + Date.now().toString(36), name: rnd(HW.names), look: newLook() } : char(id); D = { id: c.id, isNew: id === 'new', first, name: c.name, look: JSON.parse(JSON.stringify(c.look)), tab: 'body', was: JSON.stringify(c.look.wear.hat || 0) }; if (!D.look.wear) D.look.wear = {}; drawDress(); }
 const wanting = () => Object.values(D.look.wear).map(w => HW.clothes[w.id]).filter(c => c && !owns(c));
 function drawDress() { const l = D.look, tabs = [['body', 'Me'], ['hair', 'Hair'], ['eyes', 'Eyes'], ['mouth', 'Smile'], ...HW.slots], t = D.tab, w = l.wear[t], old = sheet.querySelector('.pick .body'), sc = old && D.last === t ? old.scrollTop : 0, tb = sheet.querySelector('.tabs'), ts = tb ? tb.scrollLeft : 0, sws = sheet.querySelector('.sw'), sx = sws && D.last === t ? sws.scrollLeft : 0; D.last = t;
@@ -214,6 +233,7 @@ const A = HW.actions = {
   dye(c) { D.look.wear[D.tab].c = c; sound('tap'); drawDress(); }, off(t) { delete D.look.wear[t]; if (t === 'dress') { D.look.wear.top = D.look.wear.top || { id: 'tee' }; D.look.wear.bottom = D.look.wear.bottom || { id: 'shorts' }; } sound('tap'); drawDress(); },
   wear(id) { const c = HW.clothes[id], w = D.look.wear; w[c.slot] = w[c.slot] && w[c.slot].id === id ? w[c.slot] : { id, c: c.c }; if (c.slot === 'top' || c.slot === 'bottom') { delete w.dress; w.top = w.top || { id: 'tee' }; w.bottom = w.bottom || { id: 'shorts' }; } sound('pop'); drawDress(); },
   buy() { const b = wanting(), n = b.reduce((a, c) => a + c.price, 0); if (!spend(n)) return; b.forEach(c => S().own['wear:' + c.id] = 1); burst(innerWidth * .25, innerHeight / 2); Save.touch(); drawDress(); },
+  getwear() { const q = HW._want, c = q && HW.clothes[q.id]; if (!c || owns(c) || !spend(c.price)) return; S().own['wear:' + c.id] = 1; Save.touch(); A.close(); ents.forEach(o => o.stock && redraw(o)); const who = ents.get(q.key); if (who) wearIt(who, q.id, q.c); },
   mixup() { const l = newLook(); D.look = { ...l, wear: { ...l.wear } }; sound('pop'); drawDress(); }, dice() { D.name = rnd(HW.names); sound('tap'); drawDress(); },
   dressed() { const bad = wanting(); if (bad.length) { for (const k2 in D.look.wear) if (bad.includes(HW.clothes[D.look.wear[k2].id])) delete D.look.wear[k2]; const w = D.look.wear; if (!w.dress) { w.top = w.top || { id: 'tee' }; w.bottom = w.bottom || { id: 'shorts' }; } sound('tap'); return drawDress(); }
     const d = D, c = char(d.id), s = S(); if (c) { c.look = d.look; if (d.id !== 'me') c.name = d.name.trim() || c.name; } else { s.chars.push({ id: d.id, name: d.name.trim() || rnd(HW.names), look: d.look }); stat('friend'); if (view === 'room') { const key = 'c:' + d.id; S().where[key] = { r: room, x: clamp(cam + vw / 2 + 120, 80, W - 80), y: 750 }; layer = $('#mov'); put({ key, t: 'char', id: d.id, x: S().where[key].x, y: 750 }); } }

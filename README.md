@@ -36,6 +36,8 @@ Everything has an id, and the save stores only ids. So:
 
 Run `npm test` before pushing. It fails if a shipped id has gone missing. After adding content, run `node tests/save.test.mjs ship` to record the new ids.
 
+New clothes turn up on shop racks, the shoe shelf and in her closet by themselves.
+
 Examples:
 
 ```js
