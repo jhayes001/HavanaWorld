@@ -12,15 +12,17 @@ There is no build step. `public/` is the whole game; `functions/` is an optional
 | `public/js/games.js` | Mini games |
 | `public/js/save.js` | Saves, version upgrades, joining two devices |
 | `public/js/game.js` | Dragging, buttons, menus |
+| `worker.js`, `wrangler.jsonc` | Cloudflare Worker setup |
 | `functions/api/save.js` | Online saves, keyed by a private family code |
 
 ## Cloudflare setup
 
-1. Workers & Pages → create a **Pages** project → connect this repo.
-2. Framework preset: none. Build command: empty. Build output directory: `public`.
-3. Create a KV namespace, for example `havana-saves`.
-4. Pages project → Settings → Bindings → add the KV namespace with the variable name `SAVES`. Redeploy.
-5. Open the site → gear → For grown-ups → **Make a family code**. Type that code on her other devices.
+The game runs as one Cloudflare Worker, set up by `wrangler.jsonc`.
+
+1. Workers & Pages → `havanaworld` → Settings → Build → connect this repo, branch `main`.
+2. Build command: empty. Deploy command: `npx wrangler deploy`. Root directory: `/`.
+3. Push to `main` (or retry the build). The `SAVES` storage is created on the first deploy.
+4. Open the site → gear → For grown-ups → **Make a family code**. Type that code on her other devices.
 
 `https://YOUR-SITE/api/save?ping=1` shows `{"ok":true}` when online saves are ready. Without the binding the game still works and saves on the device.
 
